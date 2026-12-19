@@ -1,0 +1,24 @@
+# Screenshot / hasil tes
+*.png
+*.jpg
+*.jpeg
+
+# Build sementara Android
+android-build/classes/
+android-build/assets/
+android-build/*.dex
+android-build/app-unsigned.apk
+android-build/app-aligned.apk
+
+# Kunci tanda tangan — JANGAN dipublish
+*.jks
+*.keystore
+
+# APK signed (opsional; hapus baris ini kalau mau ikut commit)
+*.apk
+*.apk.idsig
+
+# Sistem / editor
+.DS_Store
+Thumbs.db
+.vscode/

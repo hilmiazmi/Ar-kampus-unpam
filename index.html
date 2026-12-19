@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#020617" />
+  <meta name="description" content="AR Kampus — navigasi ruangan kampus dengan panah petunjuk arah berbasis AR." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%230f172a'/><path d='M50 18 L78 74 L50 60 L22 74 Z' fill='%2334d399'/></svg>" />
+  <title>AR Kampus — Navigasi Ruangan</title>
+
+  <link rel="stylesheet" href="fonts.css" />
+
+  <script src="tailwind.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'] },
+          colors: {
+            ink: '#020617',
+            card: '#0b1220',
+            line: '#1e293b',
+            brand: { 300: '#6ee7b7', 400: '#34d399', 500: '#10b981', 600: '#059669' }
+          },
+          boxShadow: {
+            glow: '0 0 40px -8px rgba(16,185,129,0.55)',
+            card: '0 18px 50px -18px rgba(0,0,0,0.8)'
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    html, body { height: 100%; background: #020617; overscroll-behavior: none; }
+    body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+    * { -webkit-tap-highlight-color: transparent; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .safe-top { padding-top: max(env(safe-area-inset-top), 12px); }
+    .safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 12px); }
+
+    .grid-bg {
+      background-image:
+        linear-gradient(rgba(148,163,184,.05) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148,163,184,.05) 1px, transparent 1px);
+      background-size: 26px 26px;
+      mask-image: linear-gradient(to bottom, rgba(0,0,0,.9), transparent 78%);
+      -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,.9), transparent 78%);
+    }
+
+    .screen { transition: opacity .28s ease, transform .28s ease; }
+    .screen.hidden-screen { opacity: 0; transform: translateY(10px); pointer-events: none; position: absolute; inset: 0; }
+
+    .glass { background: rgba(15,23,42,.72); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+    .glass-soft { background: rgba(2,6,23,.45); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+
+    .arrow-wrap { filter: drop-shadow(0 0 18px rgba(52,211,153,.75)); transition: transform .12s linear; }
+    .arrow-pulse { animation: arrowPulse 2.2s ease-in-out infinite; transform-origin: center; }
+    @keyframes arrowPulse { 0%,100% { opacity: .85; } 50% { opacity: 1; } }
+
+    .ring-tick { transform-origin: 50% 50%; }
+    .compass-ring { transition: transform .12s linear; }
+
+    .scanline { animation: scan 3.2s linear infinite; }
+    @keyframes scan { 0% { transform: translateY(-40px); opacity: 0; } 12% { opacity: .55; } 88% { opacity: .55; } 100% { transform: translateY(420px); opacity: 0; } }
+
+    .corner { width: 26px; height: 26px; border-color: rgba(251,191,36,.7); border-style: solid; }
+
+    /* --- RPG quest marker --- */
+    .marker-bob { animation: markerBob 2s ease-in-out infinite; transform-origin: center; }
+    @keyframes markerBob {
+      0%, 100% { transform: translateY(0) scale(1); }
+      50% { transform: translateY(-11px) scale(1.04); }
+    }
+
+    .quest-beam {
+      background: linear-gradient(to bottom,
+        rgba(253,230,138,.75) 0%,
+        rgba(251,191,36,.42) 18%,
+        rgba(251,146,60,.16) 55%,
+        rgba(251,146,60,0) 100%);
+      clip-path: polygon(44% 0%, 56% 0%, 100% 100%, 0% 100%);
+      filter: blur(1.5px) drop-shadow(0 0 10px rgba(251,191,36,.45));
+      animation: beamPulse 2.6s ease-in-out infinite;
+    }
+    @keyframes beamPulse { 0%,100% { opacity: .78; } 50% { opacity: 1; } }
+
+    /* --- Panah lantai (chevron) --- */
+    #groundArrows {
+      perspective: 900px;
+      perspective-origin: 50% 100%;
+    }
+    #groundArrowFlow {
+      transform-style: preserve-3d;
+      will-change: transform;
+    }
+    .floor-chevron {
+      position: absolute;
+      left: 50%;
+      top: -10px;
+      bottom: auto;
+      width: 132px;
+      height: 80px;
+      margin-left: -66px;
+      filter: drop-shadow(0 0 12px rgba(251,191,36,.9));
+      animation: chevronFlow 2.2s linear infinite;
+      will-change: transform, opacity;
+    }
+    .floor-chevron svg { width: 100%; height: 100%; display: block; }
+    .floor-chevron-static {
+      position: absolute; left: 50%; top: 140px; width: 150px; height: 92px; margin-left: -75px;
+      filter: drop-shadow(0 0 14px rgba(251,191,36,.95));
+    }
+    .floor-chevron-static svg { width: 100%; height: 100%; display: block; }
+    @keyframes chevronFlow {
+      0%   { transform: translateY(-10px) scale(.6); opacity: .35; }
+      12%  { opacity: 1; }
+      85%  { opacity: 1; }
+      100% { transform: translateY(var(--flow, 280px)) scale(1.5); opacity: .35; }
+    }
+
+    .fade-up { animation: fadeUp .45s ease both; }
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+
+    .nav-item.active { color: #34d399; }
+    .nav-item.active .nav-dot { opacity: 1; transform: scale(1); }
+
+    video { object-fit: cover; }
+    .camera-fallback {
+      background:
+        radial-gradient(circle at 50% 45%, rgba(16,185,129,.16), transparent 55%),
+        linear-gradient(160deg, #0f172a, #020617 70%);
+    }
+    .camera-fallback::after {
+      content: ''; position: absolute; inset: 0;
+      background-image: linear-gradient(rgba(148,163,184,.06) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,.06) 1px, transparent 1px);
+      background-size: 30px 30px;
+      transform: perspective(420px) rotateX(58deg) scale(1.6); transform-origin: bottom;
+      opacity: .25;
+    }
+    .toast { animation: toastIn .3s ease both; }
+    @keyframes toastIn { from { opacity:0; transform: translate(-50%, 12px);} to {opacity:1; transform: translate(-50%,0);} }
+    input[type=range] { accent-color: #10b981; }
+  </style>
+</head>
+
+<body class="bg-ink text-slate-100">
+  <div id="app" class="relative mx-auto w-full max-w-md min-h-screen overflow-hidden bg-ink shadow-2xl">
+
+    <!-- ===================== BERANDA ===================== -->
+    <section id="screen-home" class="screen min-h-screen relative pb-28">
+      <div class="absolute inset-0 grid-bg pointer-events-none"></div>
+
+      <!-- Header -->
+      <header class="relative safe-top px-5 pt-6">
+        <div class="flex items-start justify-between">
+          <div>
+            <div class="flex items-center gap-2">
+              <div class="h-9 w-9 rounded-2xl bg-brand-500/15 ring-1 ring-brand-400/30 flex items-center justify-center shadow-glow">
+                <svg viewBox="0 0 24 24" class="h-5 w-5 text-brand-400" fill="currentColor"><path d="M12 2 20 20l-8-5-8 5L12 2Z"/></svg>
+              </div>
+              <div>
+                <h1 class="text-lg font-extrabold tracking-tight leading-none">AR Kampus</h1>
+                <p class="text-[11px] text-slate-400 mt-1">Navigasi ruangan real-time</p>
+              </div>
+            </div>
+          </div>
+          <button onclick="go('settings')" aria-label="Pengaturan" class="h-10 w-10 rounded-full glass ring-1 ring-white/10 flex items-center justify-center active:scale-95 transition">
+            <svg viewBox="0 0 24 24" class="h-5 w-5 text-slate-300" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.12.6.66 1.03 1.28 1H21a2 2 0 1 1 0 4h-.09c-.62 0-1.16.43-1.51 1Z"/></svg>
+          </button>
+        </div>
+
+        <div class="mt-7 fade-up">
+          <p class="text-[11px] font-semibold uppercase tracking-[.2em] text-brand-400">Selamat datang 👋</p>
+          <h2 class="mt-2 text-[27px] font-extrabold leading-tight tracking-tight">Mau ke ruangan<br/>mana sekarang?</h2>
+        </div>
+
+        <!-- Search -->
+        <div class="mt-5 relative fade-up" style="animation-delay:.06s">
+          <svg viewBox="0 0 24 24" class="absolute left-4 top-1/2 -translate-y-1/2 h-[18px] w-[18px] text-slate-400" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="searchInput" oninput="renderRooms()" type="text" placeholder="Cari ruangan, gedung, atau lab..."
+            class="w-full rounded-2xl glass ring-1 ring-white/10 focus:ring-brand-400/60 py-3.5 pl-11 pr-4 text-sm placeholder:text-slate-500 outline-none transition" />
+        </div>
+
+        <!-- Quick filters -->
+        <div class="mt-4 flex gap-2 overflow-x-auto no-scrollbar fade-up" style="animation-delay:.1s" id="quickFilters"></div>
+      </header>
+
+      <!-- Stats strip -->
+      <div class="mt-6 px-5 fade-up" style="animation-delay:.14s">
+        <div class="grid grid-cols-3 gap-2">
+          <div class="rounded-2xl glass ring-1 ring-white/10 p-3">
+            <p class="text-[10px] text-slate-400">Status GPS</p>
+            <p id="gpsStatus" class="text-xs font-bold text-amber-400 mt-1">Menunggu</p>
+          </div>
+          <div class="rounded-2xl glass ring-1 ring-white/10 p-3">
+            <p class="text-[10px] text-slate-400">Kompas</p>
+            <p id="compassStatus" class="text-xs font-bold text-amber-400 mt-1">Nonaktif</p>
+          </div>
+          <div class="rounded-2xl glass ring-1 ring-white/10 p-3">
+            <p class="text-[10px] text-slate-400">Mode</p>
+            <p id="modeStatus" class="text-xs font-bold text-brand-400 mt-1">Demo</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Lokasi Anda saat ini -->
+      <div class="mt-4 px-5">
+        <div class="relative overflow-hidden rounded-2xl glass ring-1 ring-white/10 p-3.5">
+          <div class="absolute inset-y-0 left-0 w-1 bg-brand-400"></div>
+          <div class="flex items-center gap-3 pl-1.5">
+            <div class="h-10 w-10 shrink-0 rounded-xl bg-brand-500/10 ring-1 ring-brand-400/20 flex items-center justify-center text-lg">📍</div>
+            <div class="min-w-0 flex-1">
+              <p class="text-[10px] text-slate-400">Lokasi Anda saat ini</p>
+              <p id="currentLocationLabel" class="text-sm font-extrabold truncate">Gedung A • Lantai 1</p>
+            </div>
+            <button onclick="openLocationPicker()" class="shrink-0 rounded-full bg-white/5 ring-1 ring-white/10 px-3 py-2 text-[10px] font-bold active:scale-95 transition">Ubah</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Kuliah berikutnya -->
+      <div class="mt-4 px-5">
+        <div class="rounded-2xl ring-1 ring-brand-400/20 bg-gradient-to-br from-brand-500/10 to-transparent p-3.5">
+          <div class="flex items-center justify-between">
+            <p class="text-[10px] font-bold uppercase tracking-widest text-brand-400">Kuliah berikutnya</p>
+            <button onclick="openSchedule()" class="text-[10px] font-bold text-slate-400 active:scale-95">Lihat jadwal ›</button>
+          </div>
+          <div id="nextClassCard" class="mt-2"></div>
+        </div>
+      </div>
+
+      <!-- Fasilitas terdekat -->
+      <div class="mt-6 px-5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold">Fasilitas terdekat</h3>
+          <span class="text-[11px] text-slate-500">lift & eskalator ✓</span>
+        </div>
+        <div id="facilityChips" class="mt-3 flex gap-2 overflow-x-auto no-scrollbar"></div>
+        <div id="facilityList" class="mt-3 grid grid-cols-2 gap-2"></div>
+      </div>
+
+      <!-- Room list -->
+      <div class="mt-7 px-5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold">Ruangan terdekat</h3>
+          <span id="roomCount" class="text-[11px] text-slate-500">— ruangan</span>
+        </div>
+        <div id="roomList" class="mt-3 space-y-2.5"></div>
+      </div>
+    </section>
+
+    <!-- ===================== NAVIGASI AR ===================== -->
+    <section id="screen-nav" class="screen hidden-screen absolute inset-0 bg-black">
+      <!-- Camera / fallback -->
+      <video id="camera" autoplay playsinline muted class="absolute inset-0 h-full w-full opacity-0"></video>
+      <div id="cameraFallback" class="camera-fallback absolute inset-0"></div>
+
+      <!-- Overlays -->
+      <div class="absolute inset-0 bg-gradient-to-b from-slate-950/80 via-transparent to-slate-950 pointer-events-none"></div>
+      <div class="absolute inset-x-0 top-1/2 h-24 -translate-y-1/2 overflow-hidden pointer-events-none opacity-60">
+        <div class="scanline h-px w-full bg-brand-400/60"></div>
+      </div>
+      <div class="absolute inset-0 pointer-events-none">
+        <div class="corner absolute left-5 top-28 rounded-tl-lg border-l-2 border-t-2"></div>
+        <div class="corner absolute right-5 top-28 rounded-tr-lg border-r-2 border-t-2"></div>
+        <div class="corner absolute left-5 bottom-44 rounded-bl-lg border-b-2 border-l-2"></div>
+        <div class="corner absolute right-5 bottom-44 rounded-br-lg border-b-2 border-r-2"></div>
+      </div>
+
+      <!-- Top bar -->
+      <header class="relative safe-top px-5 pt-5 flex items-center gap-3">
+        <button onclick="stopNav()" aria-label="Kembali" class="h-10 w-10 rounded-full glass ring-1 ring-white/10 flex items-center justify-center active:scale-95 transition">
+          <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
+        <div class="flex-1 min-w-0">
+          <p class="text-[10px] uppercase tracking-widest text-amber-300 font-bold">Menuju</p>
+          <h2 id="navTitle" class="font-extrabold truncate">—</h2>
+          <p id="navSubtitle" class="text-[11px] text-slate-400 truncate">—</p>
+        </div>
+        <button onclick="openMap()" aria-label="Mini-map" class="h-10 w-10 rounded-full glass ring-1 ring-white/10 flex items-center justify-center active:scale-95 transition">
+          <svg viewBox="0 0 24 24" class="h-5 w-5 text-amber-300" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m9 4-6 3v13l6-3 6 3 6-3V4l-6 3-6-3Z"/><path d="M9 4v13m6-10v13"/></svg>
+        </button>
+        <div class="h-10 w-10 rounded-full glass ring-1 ring-amber-400/30 flex items-center justify-center">
+          <span class="relative flex h-2.5 w-2.5">
+            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-60"></span>
+            <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-400"></span>
+          </span>
+        </div>
+      </header>
+
+      <!-- Compass bar (RPG HUD) -->
+      <div class="absolute inset-x-0 top-24 px-6 pointer-events-none">
+        <div class="relative h-9 rounded-full glass-soft ring-1 ring-white/10">
+          <div class="absolute inset-0 overflow-hidden rounded-full">
+            <div class="absolute inset-0 bg-gradient-to-r from-transparent via-amber-400/5 to-transparent"></div>
+            <div id="compassBar" class="absolute inset-0"></div>
+          </div>
+          <div class="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-white/25"></div>
+          <!-- Pin tujuan ala Google Maps -->
+          <div id="targetNotch" class="absolute -top-3 z-10 -translate-x-1/2 transition-[left] duration-300 ease-out">
+            <svg viewBox="0 0 24 36" class="h-9 w-6 drop-shadow-[0_3px_6px_rgba(0,0,0,.7)]">
+              <path d="M12 1C5.9 1 1 5.9 1 12c0 8.1 11 22 11 22s11-13.9 11-22C23 5.9 18.1 1 12 1Z" fill="#ef4444" stroke="#fff" stroke-width="2"/>
+              <circle cx="12" cy="12" r="4" fill="#fff"/>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <!-- World-space quest marker + vertical beam -->
+      <div id="worldMarker" class="absolute left-1/2 top-[26%] -translate-x-1/2 -translate-y-1/2 pointer-events-none transition-all duration-200">
+        <div class="relative flex flex-col items-center">
+          <div id="objectiveLabel" class="mb-5 flex flex-col items-center rounded-xl glass px-3 py-1.5 ring-1 ring-amber-400/40 shadow-[0_0_24px_-6px_rgba(251,191,36,.6)]">
+            <p class="text-[9px] font-bold uppercase tracking-[.18em] text-amber-300">Objective</p>
+            <p id="markerName" class="text-xs font-extrabold">—</p>
+            <p id="markerDistance" class="text-[10px] font-bold text-white/70">— m</p>
+          </div>
+
+          <div id="markerDiamond" class="marker-bob relative z-10">
+            <div class="h-12 w-12 rotate-45 rounded-[10px] bg-gradient-to-br from-amber-200 via-amber-400 to-orange-600 shadow-[0_0_34px_4px_rgba(251,146,60,.65)] ring-2 ring-amber-100/80">
+              <div class="absolute inset-0 flex items-center justify-center">
+                <div class="h-3 w-3 -rotate-45 rounded-sm bg-white/90 shadow-[0_0_10px_white]"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Beam ke "tanah" -->
+          <div id="questBeam" class="quest-beam absolute left-1/2 top-9 h-[300px] w-24 -translate-x-1/2"></div>
+          <div id="questGround" class="quest-ground absolute left-1/2 top-[320px] h-5 w-28 -translate-x-1/2 rounded-[50%] border border-amber-300/50 bg-amber-400/15 shadow-[0_0_24px_rgba(251,191,36,.35)]"></div>
+        </div>
+      </div>
+
+      <!-- Panah chevron yang menempel di lantai -->
+      <div id="groundArrows" class="absolute inset-x-0 top-[18%] h-[34%] overflow-hidden pointer-events-none">
+        <div id="groundArrowFlow" class="absolute inset-0"></div>
+      </div>
+
+      <!-- Edge indicator saat target di luar pandangan -->
+      <div id="edgeIndicator" class="hidden absolute top-1/2 -translate-y-1/2 pointer-events-none">
+        <div class="flex flex-col items-center gap-1 rounded-2xl glass px-2.5 py-2 ring-1 ring-amber-400/40 shadow-[0_0_20px_-4px_rgba(251,191,36,.7)]">
+          <svg id="edgeChevron" viewBox="0 0 24 24" class="h-6 w-6 text-amber-400" fill="currentColor"><path d="m9 4 8 8-8 8-2-2 6-6-6-6 2-2Z"/></svg>
+          <p id="edgeText" class="text-[10px] font-extrabold text-amber-200">—</p>
+        </div>
+      </div>
+
+      <!-- Panel langkah-demi-langkah + panah bertahap -->
+      <div id="stepPanel" class="absolute inset-x-4 bottom-[268px]">
+        <div class="rounded-2xl glass-soft ring-1 ring-white/10 px-3.5 py-2.5">
+          <div class="flex items-center gap-2">
+            <span id="stepNumber" class="h-6 w-6 shrink-0 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-extrabold flex items-center justify-center">1</span>
+            <p id="stepText" class="text-[11px] font-bold text-white leading-snug">Menyiapkan rute...</p>
+          </div>
+          <div class="mt-2 flex items-center gap-2">
+            <div id="stepArrows" class="flex items-center gap-1"></div>
+            <p id="stepCount" class="ml-auto text-[10px] text-slate-400"></p>
+          </div>
+          <div id="stepList" class="mt-2 space-y-1 border-t border-white/10 pt-2"></div>
+        </div>
+      </div>
+
+      <!-- Bottom sheet -->
+      <div class="absolute inset-x-0 bottom-0 px-4 safe-bottom">
+        <div class="rounded-3xl glass ring-1 ring-white/10 p-4 shadow-card">
+          <button onclick="toggleSheet()" id="sheetToggle" class="mx-auto mb-2 flex items-center gap-2 active:scale-95 transition">
+            <span class="h-1.5 w-10 rounded-full bg-white/30"></span>
+            <span id="sheetHint" class="text-[10px] font-bold text-slate-400">Tutup panel ▾</span>
+          </button>
+
+          <div id="sheetCollapsed" class="hidden items-center justify-between">
+            <div class="min-w-0">
+              <p class="text-[9px] font-bold uppercase tracking-widest text-slate-400">Navigasi</p>
+              <p class="text-xs font-extrabold truncate"><span id="collapsedDistance">0</span> m • <span id="collapsedStep">—</span></p>
+            </div>
+            <button onclick="toggleSheet()" class="shrink-0 rounded-xl bg-amber-400/15 ring-1 ring-amber-400/30 px-3 py-2 text-[10px] font-bold text-amber-200">Buka ▴</button>
+          </div>
+
+          <div id="sheetContent">
+          <!-- Lokasi anda -> tujuan -->
+          <div class="mb-3 flex items-center gap-2">
+            <div class="min-w-0 flex-1 rounded-xl bg-white/5 p-2">
+              <p class="text-[9px] font-bold uppercase tracking-widest text-slate-400">Anda</p>
+              <p id="youLoc" class="text-[11px] font-extrabold truncate">Gedung A • Lt.1</p>
+            </div>
+            <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0 text-amber-400" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>
+            <div class="min-w-0 flex-1 rounded-xl bg-amber-400/10 ring-1 ring-amber-400/20 p-2">
+              <p class="text-[9px] font-bold uppercase tracking-widest text-amber-300/70">Tujuan</p>
+              <p id="destLoc" class="text-[11px] font-extrabold truncate text-amber-200">—</p>
+            </div>
+          </div>
+          <p id="floorHint" class="mb-3 text-center text-[10px] font-bold text-brand-300">—</p>
+
+          <div class="flex items-center justify-between">
+            <div>
+              <p class="text-[10px] uppercase tracking-widest text-slate-400 font-bold">Jarak</p>
+              <p class="text-3xl font-extrabold tracking-tight"><span id="distanceValue">0</span> <span class="text-sm font-semibold text-slate-400">m</span></p>
+            </div>
+            <div class="text-right">
+              <p class="text-[10px] uppercase tracking-widest text-slate-400 font-bold">Arah hadap</p>
+              <p id="headingValue" class="text-xl font-extrabold text-amber-300">0°</p>
+              <p id="directionLabel" class="mt-1 text-[10px] font-bold text-amber-300">Lurus</p>
+            </div>
+          </div>
+
+          <div class="mt-3 grid grid-cols-2 gap-2">
+            <button onclick="toggleCamera()" id="camBtn" class="rounded-2xl bg-white/5 ring-1 ring-white/10 py-3 text-xs font-bold active:scale-95 transition">Aktifkan Kamera</button>
+            <button onclick="toggleDemo()" id="demoBtn" class="rounded-2xl bg-brand-500/15 ring-1 ring-brand-400/30 py-3 text-xs font-bold text-brand-300 active:scale-95 transition">Mode Demo: ON</button>
+          </div>
+          <button onclick="recenter()" class="mt-2 w-full rounded-2xl bg-gradient-to-r from-amber-300 to-orange-500 py-3.5 text-sm font-extrabold text-slate-950 active:scale-[.98] transition shadow-[0_0_26px_-6px_rgba(251,146,60,.8)]">Kalibrasi Ulang Arah</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== PENGATURAN ===================== -->
+    <section id="screen-settings" class="screen hidden-screen absolute inset-0 overflow-y-auto no-scrollbar pb-28">
+      <div class="absolute inset-0 grid-bg pointer-events-none"></div>
+      <header class="relative safe-top px-5 pt-6">
+        <button onclick="go('home')" class="h-10 w-10 rounded-full glass ring-1 ring-white/10 flex items-center justify-center active:scale-95 transition">
+          <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
+        <h1 class="mt-6 text-2xl font-extrabold">Pengaturan</h1>
+        <p class="text-xs text-slate-400 mt-1">Sesuaikan pengalaman navigasi AR</p>
+      </header>
+
+      <div class="relative px-5 mt-6 space-y-3">
+        <div class="rounded-2xl glass ring-1 ring-white/10 p-4">
+          <p class="text-xs font-bold">Sensor & Lokasi</p>
+          <p class="text-[11px] text-slate-400 mt-1">Izinkan kompas & GPS. Tombol ini otomatis mematikan Mode Demo, sehingga memutar HP akan menggerakkan kompas dan panah.</p>
+          <div class="mt-3 flex items-center justify-between rounded-xl bg-black/30 px-3 py-2 ring-1 ring-white/10">
+            <span class="text-[10px] text-slate-400">Nilai kompas langsung</span>
+            <span id="sensorRaw" class="text-sm font-extrabold text-amber-300">—</span>
+          </div>
+          <button onclick="requestSensors()" class="mt-3 w-full rounded-xl bg-brand-500 py-3 text-xs font-extrabold text-slate-950 active:scale-[.98] transition">Aktifkan Sensor & GPS</button>
+          <button onclick="calibrateOrigin()" class="mt-2 w-full rounded-xl bg-white/5 ring-1 ring-white/10 py-3 text-xs font-bold active:scale-[.98] transition">Jadikan lokasi saya sebagai titik kampus</button>
+          <div class="mt-2 grid grid-cols-2 gap-2">
+            <button onclick="openLocationPicker()" class="rounded-xl bg-white/5 ring-1 ring-white/10 py-3 text-[11px] font-bold active:scale-[.98] transition">Atur posisi dalam gedung</button>
+            <button onclick="openQR()" class="rounded-xl bg-amber-400/10 ring-1 ring-amber-400/25 py-3 text-[11px] font-bold text-amber-200 active:scale-[.98] transition">Scan QR marker</button>
+          </div>
+          <button onclick="toggleOutdoor()" id="outdoorBtn" class="mt-2 w-full rounded-xl bg-white/5 ring-1 ring-white/10 py-3 text-[11px] font-bold active:scale-[.98] transition">Area terbuka (tanpa atap): OFF</button>
+          <p class="mt-2 text-[10px] leading-relaxed text-slate-500">Beam kuning hanya muncul saat tujuan dekat (< 15 m) dan lokasi tidak beratap. Di dalam gedung, navigasi memakai panah chevron di lantai.</p>
+        </div>
+
+        <div class="rounded-2xl glass ring-1 ring-white/10 p-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <p class="text-xs font-bold">Mode Demo</p>
+              <p class="text-[11px] text-slate-400 mt-1">Simulasikan arah tanpa sensor (untuk mencoba UI).</p>
+            </div>
+            <button onclick="toggleDemo()" id="demoToggle" class="relative h-7 w-12 rounded-full bg-brand-500 transition">
+              <span class="absolute left-1 top-1 h-5 w-5 rounded-full bg-white transition-transform translate-x-5"></span>
+            </button>
+          </div>
+          <div class="mt-4">
+            <div class="flex justify-between text-[11px] text-slate-400"><span>Arah hadap (demo)</span><span id="sliderVal">0°</span></div>
+            <input id="headingSlider" oninput="setDemoHeading(this.value)" type="range" min="0" max="359" value="0" class="mt-2 w-full" />
+          </div>
+        </div>
+
+        <div class="rounded-2xl glass ring-1 ring-white/10 p-4">
+          <p class="text-xs font-bold">Tentang aplikasi</p>
+          <div class="mt-3 space-y-2 text-[11px] text-slate-400">
+            <div class="flex justify-between"><span>Versi</span><span class="text-slate-200">1.0.0</span></div>
+            <div class="flex justify-between"><span>Teknologi</span><span class="text-slate-200">WebXR-ready PWA</span></div>
+            <div class="flex justify-between"><span>Kampus</span><span class="text-slate-200" id="campusName">Kampus Utama (demo)</span></div>
+          </div>
+        </div>
+
+        <div class="rounded-2xl ring-1 ring-brand-400/20 bg-brand-500/5 p-4">
+          <p class="text-xs font-bold text-brand-300">Catatan implementasi</p>
+          <p class="text-[11px] text-slate-400 mt-1 leading-relaxed">Koordinat ruangan adalah data contoh. Untuk kampus Anda, ganti nilai <span class="font-mono text-brand-300">ROOMS</span> di <span class="font-mono text-brand-300">app.js</span> dengan titik koordinat asli, lalu kalibrasi titik awal di halaman Beranda.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Mini-map per lantai -->
+    <div id="mapModal" class="hidden fixed inset-0 z-50 items-end justify-center bg-black/75" onclick="if(event.target===this) closeMap()">
+      <div class="w-full max-w-md rounded-t-3xl glass ring-1 ring-white/10 p-5 safe-bottom" onclick="event.stopPropagation()">
+        <div class="mx-auto mb-4 h-1 w-10 rounded-full bg-white/20"></div>
+        <div class="flex items-start justify-between">
+          <div>
+            <h3 class="text-base font-extrabold">Peta lantai</h3>
+            <p id="mapTitle" class="text-[11px] text-slate-400 mt-1">—</p>
+          </div>
+          <button onclick="closeMap()" class="h-8 w-8 rounded-full bg-white/5 ring-1 ring-white/10 text-xs">✕</button>
+        </div>
+        <div id="mapFloorTabs" class="mt-4 flex gap-2 overflow-x-auto no-scrollbar"></div>
+        <div class="mt-3 rounded-2xl bg-slate-950/70 ring-1 ring-white/10 p-2">
+          <svg id="mapSvg" viewBox="0 0 100 100" class="w-full aspect-square"></svg>
+        </div>
+        <div class="mt-3 flex items-center gap-4 text-[10px] text-slate-400">
+          <span class="flex items-center gap-1.5"><i class="h-2 w-2 rounded-full bg-brand-400"></i>Anda</span>
+          <span class="flex items-center gap-1.5"><i class="h-2 w-2 rotate-45 bg-amber-400"></i>Tujuan</span>
+          <span class="flex items-center gap-1.5"><i class="h-0.5 w-4 bg-sky-400"></i>Lift</span>
+          <span class="flex items-center gap-1.5"><i class="h-0.5 w-4 bg-orange-400"></i>Tangga</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Jadwal kuliah -->
+    <div id="scheduleModal" class="hidden fixed inset-0 z-50 items-end justify-center bg-black/75" onclick="if(event.target===this) closeSchedule()">
+      <div class="w-full max-w-md rounded-t-3xl glass ring-1 ring-white/10 p-5 safe-bottom" onclick="event.stopPropagation()">
+        <div class="mx-auto mb-4 h-1 w-10 rounded-full bg-white/20"></div>
+        <h3 class="text-base font-extrabold">Jadwal kuliah</h3>
+        <p class="text-[11px] text-slate-400 mt-1">Pilih kuliah untuk langsung dinavigasikan ke ruangannya.</p>
+        <div id="scheduleList" class="mt-4 space-y-2 max-h-[55vh] overflow-y-auto no-scrollbar"></div>
+      </div>
+    </div>
+
+    <!-- Scanner QR marker -->
+    <div id="qrModal" class="hidden fixed inset-0 z-50 items-end justify-center bg-black/75" onclick="if(event.target===this) closeQR()">
+      <div class="w-full max-w-md rounded-t-3xl glass ring-1 ring-white/10 p-5 safe-bottom" onclick="event.stopPropagation()">
+        <div class="mx-auto mb-4 h-1 w-10 rounded-full bg-white/20"></div>
+        <h3 class="text-base font-extrabold">Scan QR marker</h3>
+        <p class="text-[11px] text-slate-400 mt-1">Arahkan ke QR di pintu/koridor, atau masukkan kode manual.</p>
+        <div class="mt-4 overflow-hidden rounded-2xl bg-black ring-1 ring-white/10">
+          <video id="qrVideo" autoplay playsinline muted class="h-44 w-full object-cover"></video>
+        </div>
+        <p id="qrResult" class="mt-3 text-xs font-bold text-amber-300">Menunggu kode...</p>
+        <input id="qrManual" type="text" placeholder="Contoh: A|2|A2_203" class="mt-3 w-full rounded-xl bg-white/5 ring-1 ring-white/10 px-3 py-3 text-xs outline-none focus:ring-brand-400/50" />
+        <div class="mt-3 grid grid-cols-2 gap-2">
+          <button onclick="applyMarker(document.querySelector('#qrManual').value)" class="rounded-xl bg-brand-500 py-3 text-xs font-extrabold text-slate-950">Pakai kode</button>
+          <button onclick="closeQR()" class="rounded-xl bg-white/5 ring-1 ring-white/10 py-3 text-xs font-bold">Tutup</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal pemilih lokasi -->
+    <div id="locationModal" class="hidden fixed inset-0 z-50 items-end justify-center bg-black/70" onclick="if(event.target===this) closeLocationPicker()">
+      <div class="w-full max-w-md rounded-t-3xl glass ring-1 ring-white/10 p-5 safe-bottom" onclick="event.stopPropagation()">
+        <div class="mx-auto mb-4 h-1 w-10 rounded-full bg-white/20"></div>
+        <h3 class="text-base font-extrabold">Atur lokasi Anda</h3>
+        <p class="text-[11px] text-slate-400 mt-1">Pilih gedung dan lantai tempat Anda berada sekarang.</p>
+        <p class="mt-5 text-[10px] uppercase tracking-widest text-brand-400 font-bold">Gedung</p>
+        <div id="buildingOptions" class="mt-2 grid grid-cols-3 gap-2"></div>
+        <p class="mt-5 text-[10px] uppercase tracking-widest text-brand-400 font-bold">Lantai</p>
+        <div id="floorOptions" class="mt-2 grid grid-cols-3 gap-2"></div>
+        <p class="mt-5 text-[10px] uppercase tracking-widest text-brand-400 font-bold">Titik / koridor di lantai ini</p>
+        <div id="nodeOptions" class="mt-2 grid grid-cols-2 gap-2"></div>
+        <button onclick="closeLocationPicker()" class="mt-6 w-full rounded-2xl bg-brand-500 py-3.5 text-sm font-extrabold text-slate-950 active:scale-[.98] transition">Simpan Lokasi</button>
+      </div>
+    </div>
+
+    <!-- Bottom navigation -->
+    <nav class="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md px-4 pb-3 pt-2 glass border-t border-white/10 shadow-[0_-12px_32px_-18px_rgba(0,0,0,.9)]" id="bottomNav">
+      <div class="mx-auto max-w-sm grid grid-cols-3">
+        <button onclick="go('home')" class="nav-item active flex flex-col items-center gap-1 py-1.5 transition" data-tab="home">
+          <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1V10Z"/></svg>
+          <span class="text-[10px] font-semibold">Beranda</span>
+          <span class="nav-dot h-1 w-1 rounded-full bg-brand-400 opacity-0 scale-0 transition"></span>
+        </button>
+        <button onclick="openQuickNav()" class="nav-item flex flex-col items-center gap-1 py-1.5 transition text-slate-400" data-tab="nav">
+          <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z" fill="currentColor" stroke="none"/></svg>
+          <span class="text-[10px] font-semibold">Navigasi</span>
+          <span class="nav-dot h-1 w-1 rounded-full bg-brand-400 opacity-0 scale-0 transition"></span>
+        </button>
+        <button onclick="go('settings')" class="nav-item flex flex-col items-center gap-1 py-1.5 transition text-slate-400" data-tab="settings">
+          <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06-.06A1.7 1.7 0 0 0 19.4 9c.12.6.66 1.03 1.28 1H21a2 2 0 1 1 0 4h-.09c-.62 0-1.16.43-1.51 1Z"/></svg>
+          <span class="text-[10px] font-semibold">Pengaturan</span>
+          <span class="nav-dot h-1 w-1 rounded-full bg-brand-400 opacity-0 scale-0 transition"></span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Toast -->
+    <div id="toast" class="toast hidden fixed bottom-28 left-1/2 -translate-x-1/2 z-50 rounded-full glass ring-1 ring-white/10 px-4 py-2 text-xs font-semibold whitespace-nowrap"></div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
